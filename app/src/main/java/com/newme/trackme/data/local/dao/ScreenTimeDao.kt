@@ -10,12 +10,25 @@ interface ScreenTimeDao {
     @Upsert
     suspend fun upsert(entity: ScreenTimeEntity)
 
-    @Upsert
-    suspend fun upsertAll(entities: List<ScreenTimeEntity>)
+    @Query("""
+    INSERT OR REPLACE INTO screen_time 
+    (id, packageName, appLabel, usageDurationMs, date, lastTimeUsed, isSynced)
+    VALUES (
+        COALESCE((SELECT id FROM screen_time WHERE packageName = :packageName AND date = :date), 0),
+        :packageName, :appLabel, :usageDurationMs, :date, :lastTimeUsed, :isSynced
+    )
+""")
+    suspend fun upsertByPackageAndDate(
+        packageName: String,
+        appLabel: String,
+        usageDurationMs: Long,
+        date: String,
+        lastTimeUsed: Long,
+        isSynced: Boolean
+    )
 
-    @Query("SELECT * FROM screen_time WHERE date = :date ORDER BY usageDurationMs DESC")
+    @Query("SELECT * FROM screen_time WHERE date = :date AND usageDurationMs > 0 ORDER BY usageDurationMs DESC")
     fun getByDate(date: String): Flow<List<ScreenTimeEntity>>
-
     @Query("SELECT * FROM screen_time WHERE date BETWEEN :from AND :to ORDER BY date DESC")
     fun getByDateRange(from: String, to: String): Flow<List<ScreenTimeEntity>>
 
@@ -30,4 +43,7 @@ interface ScreenTimeDao {
 
     @Query("DELETE FROM screen_time WHERE date < :cutoffDate")
     suspend fun deleteOlderThan(cutoffDate: String)
+
+    @Query("DELETE FROM screen_time WHERE date != :today")
+    suspend fun deleteOtherThanToday(today: String)
 }

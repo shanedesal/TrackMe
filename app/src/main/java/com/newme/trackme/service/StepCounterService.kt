@@ -9,6 +9,7 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.IBinder
+import android.util.Log
 import com.newme.trackme.data.local.dao.StepsDao
 import com.newme.trackme.data.local.entity.StepsEntity
 import com.newme.trackme.notification.NotificationHelper
@@ -31,11 +32,12 @@ class StepCounterService : Service(), SensorEventListener {
     private lateinit var sensorManager: SensorManager
     private lateinit var prefs: SharedPreferences
 
-    private var stepSensor: Sensor? = null
-    private var totalStepsFromSensor = 0         // raw cumulative steps from sensor
-    private var stepsAtMidnight      = 0         // baseline reset at midnight
-    private var currentDaySteps      = 0         // steps today
-    private var goalAlertSentToday   = false
+    private var stepSensor: Sensor?          = null
+    private var totalStepsFromSensor: Int    = 0
+    private var stepsAtMidnight: Int         = 0
+    private var currentDaySteps: Int         = 0
+    private var goalAlertSentToday: Boolean  = false
+    private var baselineInitialized: Boolean = false  // ← single flag, replaces isFirstReading
 
     override fun onCreate() {
         super.onCreate()
@@ -43,7 +45,7 @@ class StepCounterService : Service(), SensorEventListener {
         sensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
         stepSensor    = sensorManager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
         notificationHelper.createNotificationChannels()
-        checkMidnightReset()
+        // do NOT touch prefs or baseline here — wait for first sensor reading
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -51,15 +53,11 @@ class StepCounterService : Service(), SensorEventListener {
             Constants.NOTIF_ID_STEPS,
             notificationHelper.buildStepsNotification(0)
         )
-
         stepSensor?.let {
             sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
         }
-
         return START_STICKY
     }
-
-    // ─── Sensor Callback ──────────────────────────────────────────────────────
 
     override fun onSensorChanged(event: SensorEvent?) {
         event ?: return
@@ -67,72 +65,82 @@ class StepCounterService : Service(), SensorEventListener {
 
         totalStepsFromSensor = event.values[0].toInt()
 
-        // if first time running — set baseline to current sensor value
-        // so we start counting from 0 today
-        if (!prefs.contains("steps_at_midnight")) {
-            prefs.edit()
-                .putInt("steps_at_midnight", totalStepsFromSensor)
-                .putString(Constants.PREF_LAST_STEP_DATE, DateUtils.today())
-                .apply()
-            stepsAtMidnight = totalStepsFromSensor
+        // initialize baseline on very first sensor reading
+        if (!baselineInitialized) {
+            initializeBaseline()
+            baselineInitialized = true
         }
 
-        checkMidnightReset()
+        // check if day changed
+        handleDayChange()
+
         currentDaySteps = (totalStepsFromSensor - stepsAtMidnight).coerceAtLeast(0)
+
+        Log.d("StepCounter", "Raw: $totalStepsFromSensor | Baseline: $stepsAtMidnight | Today: $currentDaySteps")
 
         serviceScope.launch { saveSteps(currentDaySteps) }
         updateForegroundNotification(currentDaySteps)
         checkStepGoalAlert(currentDaySteps)
     }
 
-    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
-
-    // ─── Midnight Reset ───────────────────────────────────────────────────────
-    private fun checkMidnightReset() {
-        val today    = DateUtils.today()
-        val lastDate = prefs.getString(Constants.PREF_LAST_STEP_DATE, null)
+    private fun initializeBaseline() {
+        val today         = DateUtils.today()
+        val savedDate     = prefs.getString(Constants.PREF_LAST_STEP_DATE, null)
+        val savedBaseline = prefs.getInt("steps_at_midnight", -1)
 
         when {
-            // first time ever running — set baseline to current sensor value
-            lastDate == null -> {
+            // fresh install, clear data, OR invalid baseline (0 on first reading is wrong)
+            savedDate == null || savedBaseline == -1 || savedBaseline == 0 -> {
+                Log.d("StepCounter", "Fresh install — setting baseline to $totalStepsFromSensor")
                 stepsAtMidnight = totalStepsFromSensor
-                currentDaySteps = 0
-                prefs.edit()
-                    .putString(Constants.PREF_LAST_STEP_DATE, today)
-                    .putInt("steps_at_midnight", totalStepsFromSensor)
-                    .apply()
+                saveBaseline(today, totalStepsFromSensor)
             }
 
-            // new day — reset baseline
-            lastDate != today -> {
+            // same day and valid baseline saved
+            savedDate == today && savedBaseline > 0 -> {
+                Log.d("StepCounter", "Same day — restoring baseline $savedBaseline")
+                stepsAtMidnight = savedBaseline
+            }
+
+            // new day since last saved
+            savedDate != today -> {
+                Log.d("StepCounter", "New day — resetting baseline to $totalStepsFromSensor")
                 stepsAtMidnight    = totalStepsFromSensor
-                currentDaySteps    = 0
                 goalAlertSentToday = false
-                prefs.edit()
-                    .putString(Constants.PREF_LAST_STEP_DATE, today)
-                    .putInt("steps_at_midnight", totalStepsFromSensor)
-                    .apply()
-            }
-
-            // same day — restore saved baseline
-            else -> {
-                stepsAtMidnight = prefs.getInt("steps_at_midnight", totalStepsFromSensor)
+                saveBaseline(today, totalStepsFromSensor)
             }
         }
     }
 
-    // ─── Room Save ────────────────────────────────────────────────────────────
+    private fun handleDayChange() {
+        val today     = DateUtils.today()
+        val savedDate = prefs.getString(Constants.PREF_LAST_STEP_DATE, today)
 
-    private suspend fun saveSteps(steps: Int) {
-        val entity = StepsEntity(
-            date      = DateUtils.today(),
-            stepCount = steps,
-            isSynced  = false
-        )
-        stepsDao.upsert(entity)
+        if (savedDate != today) {
+            Log.d("StepCounter", "Day changed — resetting baseline")
+            stepsAtMidnight    = totalStepsFromSensor
+            currentDaySteps    = 0
+            goalAlertSentToday = false
+            saveBaseline(today, totalStepsFromSensor)
+        }
     }
 
-    // ─── Notifications ────────────────────────────────────────────────────────
+    private fun saveBaseline(date: String, baseline: Int) {
+        prefs.edit()
+            .putString(Constants.PREF_LAST_STEP_DATE, date)
+            .putInt("steps_at_midnight", baseline)
+            .apply()
+    }
+
+    private suspend fun saveSteps(steps: Int) {
+        stepsDao.upsert(
+            StepsEntity(
+                date      = DateUtils.today(),
+                stepCount = steps,
+                isSynced  = false
+            )
+        )
+    }
 
     private fun updateForegroundNotification(steps: Int) {
         val notification = notificationHelper.buildStepsNotification(steps)
@@ -142,12 +150,9 @@ class StepCounterService : Service(), SensorEventListener {
     }
 
     private fun checkStepGoalAlert(steps: Int) {
-        val today        = DateUtils.today()
-        val alertSentOn  = prefs.getString(Constants.PREF_STEPS_ALERT_SENT, "")
-
-        // only send once per day
+        val today       = DateUtils.today()
+        val alertSentOn = prefs.getString(Constants.PREF_STEPS_ALERT_SENT, "")
         if (alertSentOn == today) return
-
         if (steps >= Constants.STEP_GOAL) {
             notificationHelper.sendStepGoalAlert(steps)
             prefs.edit()
@@ -155,6 +160,8 @@ class StepCounterService : Service(), SensorEventListener {
                 .apply()
         }
     }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
     override fun onBind(intent: Intent?): IBinder? = null
 

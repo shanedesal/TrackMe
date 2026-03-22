@@ -41,6 +41,12 @@ class ScreenTimeService : Service() {
             Constants.NOTIF_ID_SCREEN_TIME,
             notificationHelper.buildScreenTimeNotification(0L)
         )
+
+        // clean up old data on every service start
+        serviceScope.launch {
+            screenTimeDao.deleteOtherThanToday(DateUtils.today())
+        }
+
         startCollecting()
         return START_STICKY
     }
@@ -117,7 +123,16 @@ class ScreenTimeService : Service() {
                 )
             }
 
-        screenTimeDao.upsertAll(entities)
+        entities.forEach { entity ->
+            screenTimeDao.upsertByPackageAndDate(
+                packageName     = entity.packageName,
+                appLabel        = entity.appLabel,
+                usageDurationMs = entity.usageDurationMs,
+                date            = entity.date,
+                lastTimeUsed    = entity.lastTimeUsed,
+                isSynced        = entity.isSynced
+            )
+        }
 
         val totalDuration = entities.sumOf { it.usageDurationMs }
         updateForegroundNotification(totalDuration)

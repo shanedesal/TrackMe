@@ -15,7 +15,7 @@ import com.newme.trackme.data.local.entity.UserProfileEntity
         StepsEntity::class,
         UserProfileEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {

@@ -11,7 +11,7 @@ import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.postgrest
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
-import javax.inject.Inject                 // ← kept — Hilt still uses javax.inject.Inject
+import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
@@ -30,7 +30,18 @@ class ScreenTimeRepositoryImpl @Inject constructor(
         dao.getTotalDurationForDate(date)
 
     override suspend fun saveScreenTime(entries: List<ScreenTimeEntry>) {
-        dao.upsertAll(entries.map { it.toEntity() })
+        // use per-entity upsert to prevent duplicate rows
+        entries.forEach { entry ->
+            val entity = entry.toEntity()
+            dao.upsertByPackageAndDate(
+                packageName     = entity.packageName,
+                appLabel        = entity.appLabel,
+                usageDurationMs = entity.usageDurationMs,
+                date            = entity.date,
+                lastTimeUsed    = entity.lastTimeUsed,
+                isSynced        = entity.isSynced
+            )
+        }
     }
 
     override suspend fun syncPendingToRemote() {
