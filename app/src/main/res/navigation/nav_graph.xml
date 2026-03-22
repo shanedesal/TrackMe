@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<navigation
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/nav_graph"
+    app:startDestination="@id/permissionFragment">
+
+    <fragment
+        android:id="@+id/permissionFragment"
+        android:name="com.newme.trackme.presentation.permission.PermissionFragment"
+        android:label="Permissions">
+        <action
+            android:id="@+id/action_permission_to_dashboard"
+            app:destination="@id/dashboardFragment"
+            app:popUpTo="@id/permissionFragment"
+            app:popUpToInclusive="true"/>
+    </fragment>
+
+    <fragment
+        android:id="@+id/dashboardFragment"
+        android:name="com.newme.trackme.presentation.dashboard.DashboardFragment"
+        android:label="Dashboard"/>
+
+    <fragment
+        android:id="@+id/screenTimeFragment"
+        android:name="com.newme.trackme.presentation.screentime.ScreenTimeFragment"
+        android:label="Screen Time"/>
+
+    <fragment
+        android:id="@+id/stepsFragment"
+        android:name="com.newme.trackme.presentation.steps.StepsFragment"
+        android:label="Steps"/>
+
+    <fragment
+        android:id="@+id/profileFragment"
+        android:name="com.newme.trackme.presentation.profile.ProfileFragment"
+        android:label="Profile"/>
+
+</navigation>

@@ -54,8 +54,9 @@ class ScreenTimeService : Service() {
         }
     }
 
+    // service/ScreenTimeService.kt
     private suspend fun collectAndSave() {
-        val today     = DateUtils.today()
+        val today      = DateUtils.today()
         val startOfDay = DateUtils.startOfDayMillis()
         val endOfDay   = System.currentTimeMillis()
 
@@ -67,9 +68,37 @@ class ScreenTimeService : Service() {
 
         if (usageStats.isNullOrEmpty()) return
 
-        // filter out system/irrelevant apps and map to entities
+        // system packages to exclude
+        val excludedPackages = setOf(
+            "android",
+            "com.android.systemui",
+            "com.android.settings",
+            "com.android.launcher",
+            "com.android.launcher3",
+            "com.google.android.launcher",
+            "com.sec.android.app.launcher",    // Samsung
+            "com.miui.home",                   // Xiaomi
+            "com.huawei.android.launcher",     // Huawei
+            "com.oppo.launcher",               // Oppo
+            "com.vivo.launcher",               // Vivo
+            "com.oneplus.launcher",            // OnePlus
+            "com.android.phone",
+            "com.android.server.telecom",
+            "com.google.android.gms",
+            "com.google.android.gsf",
+            "com.android.inputmethod.latin",
+            "com.google.android.inputmethod.latin"
+        )
+
         val entities = usageStats
-            .filter { it.totalTimeInForeground > 0 }
+            .filter { stats ->
+                stats.totalTimeInForeground > 0 &&
+                        stats.totalTimeInForeground < 24 * 60 * 60 * 1000L && // sanity check — less than 24hrs
+                        stats.packageName != packageName &&                     // exclude TrackMe itself
+                        !excludedPackages.contains(stats.packageName) &&
+                        !stats.packageName.startsWith("com.android.") &&
+                        !stats.packageName.startsWith("android.")
+            }
             .map { stats ->
                 val appLabel = runCatching {
                     packageManager
@@ -79,22 +108,19 @@ class ScreenTimeService : Service() {
                 }.getOrDefault(stats.packageName)
 
                 ScreenTimeEntity(
-                    packageName     = stats.packageName,
-                    appLabel        = appLabel,
-                    usageDurationMs = stats.totalTimeInForeground,
-                    date            = today,
-                    lastTimeUsed    = stats.lastTimeUsed,
-                    isSynced        = false
+                    packageName      = stats.packageName,
+                    appLabel         = appLabel,
+                    usageDurationMs  = stats.totalTimeInForeground,
+                    date             = today,
+                    lastTimeUsed     = stats.lastTimeUsed,
+                    isSynced         = false
                 )
             }
 
         screenTimeDao.upsertAll(entities)
 
-        // calculate total and update foreground notification
         val totalDuration = entities.sumOf { it.usageDurationMs }
         updateForegroundNotification(totalDuration)
-
-        // check screen time limit alert
         checkScreenTimeAlert(totalDuration)
     }
 

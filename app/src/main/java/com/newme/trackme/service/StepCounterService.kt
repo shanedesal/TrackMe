@@ -67,44 +67,57 @@ class StepCounterService : Service(), SensorEventListener {
 
         totalStepsFromSensor = event.values[0].toInt()
 
-        // handle midnight reset
-        checkMidnightReset()
-
-        currentDaySteps = (totalStepsFromSensor - stepsAtMidnight).coerceAtLeast(0)
-
-        // save to Room
-        serviceScope.launch {
-            saveSteps(currentDaySteps)
+        // if first time running — set baseline to current sensor value
+        // so we start counting from 0 today
+        if (!prefs.contains("steps_at_midnight")) {
+            prefs.edit()
+                .putInt("steps_at_midnight", totalStepsFromSensor)
+                .putString(Constants.PREF_LAST_STEP_DATE, DateUtils.today())
+                .apply()
+            stepsAtMidnight = totalStepsFromSensor
         }
 
-        // update foreground notification
-        updateForegroundNotification(currentDaySteps)
+        checkMidnightReset()
+        currentDaySteps = (totalStepsFromSensor - stepsAtMidnight).coerceAtLeast(0)
 
-        // check step goal alert
+        serviceScope.launch { saveSteps(currentDaySteps) }
+        updateForegroundNotification(currentDaySteps)
         checkStepGoalAlert(currentDaySteps)
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
     // ─── Midnight Reset ───────────────────────────────────────────────────────
-
     private fun checkMidnightReset() {
         val today    = DateUtils.today()
-        val lastDate = prefs.getString(Constants.PREF_LAST_STEP_DATE, "")
+        val lastDate = prefs.getString(Constants.PREF_LAST_STEP_DATE, null)
 
-        if (lastDate != today) {
-            // new day — reset baseline to current sensor value
-            stepsAtMidnight  = totalStepsFromSensor
-            currentDaySteps  = 0
-            goalAlertSentToday = false
+        when {
+            // first time ever running — set baseline to current sensor value
+            lastDate == null -> {
+                stepsAtMidnight = totalStepsFromSensor
+                currentDaySteps = 0
+                prefs.edit()
+                    .putString(Constants.PREF_LAST_STEP_DATE, today)
+                    .putInt("steps_at_midnight", totalStepsFromSensor)
+                    .apply()
+            }
 
-            prefs.edit()
-                .putString(Constants.PREF_LAST_STEP_DATE, today)
-                .putInt("steps_at_midnight", stepsAtMidnight)
-                .apply()
-        } else {
-            // restore baseline from prefs in case service was restarted
-            stepsAtMidnight = prefs.getInt("steps_at_midnight", totalStepsFromSensor)
+            // new day — reset baseline
+            lastDate != today -> {
+                stepsAtMidnight    = totalStepsFromSensor
+                currentDaySteps    = 0
+                goalAlertSentToday = false
+                prefs.edit()
+                    .putString(Constants.PREF_LAST_STEP_DATE, today)
+                    .putInt("steps_at_midnight", totalStepsFromSensor)
+                    .apply()
+            }
+
+            // same day — restore saved baseline
+            else -> {
+                stepsAtMidnight = prefs.getInt("steps_at_midnight", totalStepsFromSensor)
+            }
         }
     }
 
