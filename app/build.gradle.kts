@@ -17,7 +17,7 @@ android {
 
     defaultConfig {
         applicationId = "com.newme.trackme"
-        minSdk = 24
+        minSdk = 26
         targetSdk = 36
         versionCode = 1
         versionName = "1.0"
@@ -31,11 +31,13 @@ android {
         }
         buildConfigField("String", "SUPABASE_URL", "\"${properties.getProperty("SUPABASE_URL", "")}\"")
         buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\"${properties.getProperty("SUPABASE_PUBLISHABLE_KEY", "")}\"")
+        buildConfigField("String", "SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID", "\"${properties.getProperty("SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID", "")}\"")
+
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -82,5 +84,19 @@ dependencies {
     implementation("io.github.jan-tennert.supabase:realtime-kt")
     implementation("io.github.jan-tennert.supabase:functions-kt")
     implementation("io.ktor:ktor-client-android:3.4.1")
+
+    //Supabase Auth
+    implementation("androidx.credentials:credentials:1.6.0-rc02")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.2.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.6.0-rc02")
+
+    //Fragment dependencies
+    val fragment_version = "1.8.9"
+    implementation("androidx.fragment:fragment-ktx:${fragment_version}")
+
+    //WorkManager + Hilt integration for background sync
+    implementation("androidx.work:work-runtime-ktx:2.11.1")
+    implementation("androidx.hilt:hilt-work:1.3.0")
+
 
 }

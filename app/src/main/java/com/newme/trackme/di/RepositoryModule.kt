@@ -1,7 +1,9 @@
 package com.newme.trackme.di
 
+import com.newme.trackme.data.repository.AuthRepositoryImpl
 import com.newme.trackme.data.repository.ScreenTimeRepositoryImpl
 import com.newme.trackme.data.repository.StepsRepositoryImpl
+import com.newme.trackme.domain.repository.AuthRepository
 import com.newme.trackme.domain.repository.ScreenTimeRepository
 import com.newme.trackme.domain.repository.StepsRepository
 import dagger.Binds
@@ -25,4 +27,10 @@ abstract class RepositoryModule {
     abstract fun bindStepsRepository(
         impl: StepsRepositoryImpl
     ): StepsRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindAuthRepository(
+        impl: AuthRepositoryImpl
+    ): AuthRepository
 }
